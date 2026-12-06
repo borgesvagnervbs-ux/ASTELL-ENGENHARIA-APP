@@ -30,7 +30,7 @@ function ask(msg, ok = 'Excluir') {
   });
 }
 
-const APP_VERSION = '2026.10.21-69'; // mostrada no Perfil; acompanha o ?v= dos arquivos no index.html
+const APP_VERSION = '2026.10.21-70'; // mostrada no Perfil; acompanha o ?v= dos arquivos no index.html
 // Dentro do aplicativo (Median/WebView) o Google bloqueia o login por OAuth; lá o acesso é por e-mail e senha.
 let REC_FLOW = /[#&]type=recovery/.test(location.hash);   // aberto pelo link de recuperação de senha
 const IN_APP = /median|gonative/i.test(navigator.userAgent);
@@ -142,7 +142,13 @@ const payLine = e => { const n = instOf(e.id).length, c = e.pay_cond === 'parcel
 const OTONE = { g: '#1fa855', o: '#d97706', b: '#3b82f6', r: '#dc2626', s: '#64748b' }, OTONE_SUB = { g: '#6fcf97', o: '#f0a65a', b: '#7db2f7', r: '#ef7b7b', s: '#94a3b8' };
 const todayIso = () => xIso(new Date()), pctN = (v, t) => t > 0 ? Math.round(v / t * 100) : 0, inCat = (e, c) => nrm(e.category) === nrm(c), subOf = e => e.subcategory || 'Outros';
 const cbEff = b => b.pct != null ? S.fin.budget * Number(b.pct) / 100 : Number(b.amount || 0);
-const cbOf = c => (S.cbud || []).find(b => nrm(b.category) === nrm(c));
+const cbOf = c => (S.cbud || []).find(b => nrm(b.category) === nrm(c));   // só as categorias com valor próprio gravado
+function catRows() {   // orçamento por categoria: sem orçamento geral não há nada; com ele, quem não tem valor próprio divide igualmente o que sobra
+  const B = S.fin.budget; if (!(B > 0)) return [];
+  const own = S.cbud || [], rest = (S.xcats || []).filter(c => !own.some(b => nrm(b.category) === nrm(c))), used = own.reduce((a, b) => a + cbEff(b), 0), share = rest.length ? Math.max(0, B - used) / rest.length : 0;
+  return [...own, ...rest.map(c => ({ id: null, category: c, amount: share, pct: null, auto: true }))];
+}
+const cbRow = c => catRows().find(b => nrm(b.category) === nrm(c));
 function splitPay(list) {   // despesa parcelada: pago = parcelas pagas, a pagar = parcelas em aberto; demais: pela data da despesa
   const t = todayIso(); let pago = 0, comp = 0;
   list.forEach(e => { const ins = instOf(e.id), tot = ins.reduce((a, i) => a + Number(i.amount), 0), rest = Math.max(0, Number(e.amount) - tot);
@@ -153,16 +159,7 @@ function splitPay(list) {   // despesa parcelada: pago = parcelas pagas, a pagar
 const barTone = p => p > 100 ? 'r' : p >= 80 ? 'g' : p >= 40 ? 'o' : 'b';
 const oBar = (p, tone, sub) => `<div class="obar" role="progressbar" aria-valuenow="${Math.min(p, 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(p, 100)}%;background:${(sub ? OTONE_SUB : OTONE)[tone]}"></i></div>`;
 const encQ = t => encodeURIComponent(t);
-async function seedCats() {   // 1ª vez: as categorias já lançadas viram categorias orçadas, dividindo o orçamento geral em partes iguais
-  const f = S.fin, k = 'astell_seed_' + f.id; let done = false; try { done = !!localStorage.getItem(k); } catch (_) {}
-  if (done || (S.cbud || []).length || !(f.budget > 0)) return;
-  const cats = []; S.exp.forEach(e => { const c = (S.xcats || []).find(x => nrm(x) === nrm(e.category)) || e.category; if (c && !cats.some(x => nrm(x) === nrm(c))) cats.push(c); });
-  if (!cats.length) return;
-  const cents = Math.round(f.budget * 100), base = Math.floor(cents / cats.length), rest = cents - base * cats.length;
-  const rows = cats.map((c, i) => ({ residence_id: f.id, category: c, amount: (base + (i < rest ? 1 : 0)) / 100, pct: null }));
-  const { data, error } = await sb.from('category_budgets').insert(rows).select(); if (error) return;
-  S.cbud = data && data.length ? data : rows; try { localStorage.setItem(k, '1'); } catch (_) {}
-}
+async function seedCats() { }   // (desativado) a divisão igual entre as categorias agora é automática — veja catRows()
 async function finLoad() {
   const rid = S.cur.id; await instLoad(); const [{ data: rs }, { data: ex }, { data: cb }, { data: cs }, { data: ss }] = await Promise.all([sb.from('residences').select('budget').eq('id', rid).single(), sb.from('expenses').select('*').eq('residence_id', rid).order('spent_on', { ascending: false }).order('created_at', { ascending: false }), sb.from('category_budgets').select('*').eq('residence_id', rid).order('created_at'), sb.from('expense_categories').select('name').order('name'), sb.from('expense_subcategories').select('category,name')]);
   S.exp = ex || []; S.xcats = xCats(cs || [], S.exp); S.xsubs = ss || []; S.cbud = cb || [];
@@ -175,21 +172,22 @@ function orcBudgetInit() {   // campo editável do orçamento total (máscara em
   i.onfocus = () => i.select();
   fm.onsubmit = async e => { e.preventDefault(); const f = S.fin, v = Number(i.value.replace(/\D/g, '') || 0) / 100, { data, error } = await sb.rpc('set_residence_budget', { p_id: f.id, p_value: v }); if (error) return toast('Não foi possível salvar o orçamento: ' + error.message, 1); f.budget = Number(data ?? v); app.innerHTML = orcView(); crumbs('financeiro'); orcBudgetInit(); toast('Orçamento salvo.'); };
 }
-function orcView() {   // categorias orçadas (o orçamento geral fica na tela Financeiro)
-  const f = S.fin, alloc = (S.cbud || []).reduce((a, b) => a + cbEff(b), 0);
-  const rows = (S.cbud || []).map((b, i) => { const eff = cbEff(b), u = S.exp.filter(e => inCat(e, b.category)).reduce((a, e) => a + Number(e.amount), 0), p = pctN(u, eff), tn = barTone(p);
-    return `<a class="orow" href="#financeiro?cat=${encQ(b.category)}"><span class="onum">${i + 1}.</span><span class="obody"><span class="otop"><b>${esc(b.category)}</b><strong>${brl(eff)}</strong></span>${oBar(p, tn)}<small class="mute">${p}% do orçamento consumido${b.pct != null ? ` · ${String(b.pct).replace('.', ',')}% do geral` : ''}</small></span><span class="oarr" aria-hidden="true">›</span></a>`; }).join('');
-  const total = `<div class="card obcard"><b>Orçamento total da obra</b><form id="obtf" class="fedit"><label>Orçamento total planejado<input id="obtv" inputmode="numeric" autocomplete="off" value="${brl(f.budget)}"></label><button class="btn-main">Salvar orçamento</button></form><p class="mute">${f.budget > 0 ? 'O Financeiro mostra o planejado x realizado deste valor.' : 'Enquanto estiver em zero, o Financeiro mostra a visão geral das despesas. Informe um valor para acompanhar o orçamento.'}</p></div>`;
-  return `<h2>Orçamentos</h2>${total}<div class="card ocard"><div class="ohead"><b>Orçamento por categoria</b><small class="mute">Distribuído: ${brl(alloc)}${f.budget > 0 ? ` (${pctN(alloc, f.budget)}% do geral)` : ''}</small></div>${alloc > f.budget && f.budget > 0 ? '<p class="owarn">A soma das categorias passa do orçamento geral.</p>' : ''}${rows || '<p class="empty">Nenhuma categoria orçada ainda.</p>'}</div><a class="newreq" href="#financeiro?orcnova">+ Lançar orçamento de categoria</a><a class="btn-cancel" href="#financeiro">Voltar ao Financeiro</a>`;
+function orcView() {   // orçamento total + orçamento por categoria (só existe quando há orçamento geral)
+  const f = S.fin, cr = catRows(), alloc = cr.reduce((a, b) => a + cbEff(b), 0);
+  const rows = cr.map((b, i) => { const eff = cbEff(b), u = S.exp.filter(e => inCat(e, b.category)).reduce((a, e) => a + Number(e.amount), 0), p = pctN(u, eff), tn = barTone(p);
+    return `<a class="orow" href="#financeiro?cat=${encQ(b.category)}"><span class="onum">${i + 1}.</span><span class="obody"><span class="otop"><b>${esc(b.category)}</b><strong>${brl(eff)}</strong></span>${oBar(p, tn)}<small class="mute">${p}% do orçamento consumido${b.auto ? ' · divisão automática' : b.pct != null ? ` · ${String(b.pct).replace('.', ',')}% do geral` : ''}</small></span><span class="oarr" aria-hidden="true">›</span></a>`; }).join('');
+  const total = `<div class="card obcard"><b>Orçamento total da obra</b><form id="obtf" class="fedit"><label>Orçamento total planejado<input id="obtv" inputmode="numeric" autocomplete="off" value="${brl(f.budget)}"></label><button class="btn-main">Salvar orçamento</button></form><p class="mute">${f.budget > 0 ? 'O Financeiro mostra o planejado x realizado deste valor. As categorias sem valor próprio dividem igualmente o que sobrar.' : 'Enquanto estiver em zero, o Financeiro mostra a visão geral das despesas e não há orçamento por categoria. Informe um valor para acompanhar o orçamento.'}</p></div>`;
+  const cats = f.budget > 0 ? `<div class="card ocard"><div class="ohead"><b>Orçamento por categoria</b><small class="mute">Distribuído: ${brl(alloc)} (${pctN(alloc, f.budget)}% do geral)</small></div>${alloc > f.budget + 0.005 ? '<p class="owarn">A soma das categorias passa do orçamento geral.</p>' : ''}${rows || '<p class="empty">Nenhuma categoria cadastrada.</p>'}</div><a class="newreq" href="#financeiro?orcnova">+ Lançar orçamento de categoria</a>` : '';
+  return `<h2>Orçamentos</h2>${total}${cats}<a class="btn-cancel" href="#financeiro">Voltar ao Financeiro</a>`;
 }
 const pctTxt = n => String(Math.round(n * 100) / 100).replace('.', ',');
 function orcForm(cat) {
-  const b = cat ? cbOf(cat) : null, B = S.fin.budget, others = (S.cbud || []).filter(x => !b || x.id !== b.id).reduce((a, x) => a + cbEff(x), 0), rest = Math.max(0, B - others), v0 = b ? cbEff(b) : rest;
-  return `<h2>${b ? 'Editar orçamento' : 'Lançar orçamento'}</h2><form class="card" id="obf"><label>Categoria (etapa da obra)<div class="comboin" data-combo="cat"><input class="comboq" type="search" name="category" required maxlength="60" autocomplete="off" role="combobox" aria-expanded="false" placeholder="Pesquise ou digite uma categoria…" value="${esc(b ? b.category : '')}"${b ? ' readonly' : ''}><ul class="combolist" role="listbox" hidden></ul></div></label>
+  const b = cat ? cbRow(cat) : null, B = S.fin.budget, others = (S.cbud || []).filter(x => !b || x.id !== b.id).reduce((a, x) => a + cbEff(x), 0), rest = Math.max(0, B - others), v0 = b ? cbEff(b) : rest;
+  return `<h2>${b ? (b.auto ? 'Definir orçamento da categoria' : 'Editar orçamento') : 'Lançar orçamento'}</h2><form class="card" id="obf"><label>Categoria (etapa da obra)<div class="comboin" data-combo="cat"><input class="comboq" type="search" name="category" required maxlength="60" autocomplete="off" role="combobox" aria-expanded="false" placeholder="Pesquise ou digite uma categoria…" value="${esc(b ? b.category : '')}"${b ? ' readonly' : ''}><ul class="combolist" role="listbox" hidden></ul></div></label>
     <label>Valor (R$)<input id="ov" inputmode="numeric" autocomplete="off" value="${brl(v0)}"></label>
     <label>Percentual do orçamento geral (%)<input id="op" inputmode="decimal" autocomplete="off" placeholder="0"${B > 0 ? '' : ' disabled'} value="${B > 0 ? pctTxt(v0 / B * 100) : ''}"></label>
     <p class="mute" id="oeq">${B > 0 ? `Resta no orçamento geral: ${brl(rest)} (${pctTxt(rest / B * 100)}%).` : 'Defina primeiro o orçamento total em Financeiro para usar o percentual.'}</p>
-    <button>Salvar orçamento</button><a class="btn-cancel" href="#financeiro?${b ? 'cat=' + encQ(b.category) : 'orcamentos'}">Cancelar</a>${b ? '<button type="button" class="link" id="odel">Excluir orçamento desta categoria</button>' : ''}</form>`;
+    <button>Salvar orçamento</button><a class="btn-cancel" href="#financeiro?${b ? 'cat=' + encQ(b.category) : 'orcamentos'}">Cancelar</a>${b && !b.auto ? '<button type="button" class="link" id="odel">Excluir orçamento desta categoria</button>' : ''}</form>`;
 }
 function orcFormInit(cat) {
   const f = $('#obf'), ov = $('#ov'), op = $('#op'), B = S.fin.budget; let last = 'brl';   // last: campo que o cliente editou por último (é o que fica gravado)
@@ -206,7 +204,7 @@ function orcFormInit(cat) {
   const dl = $('#odel'); if (dl) dl.onclick = async () => { if (!await ask('Excluir o orçamento desta categoria? As despesas lançadas continuam salvas.')) return; const b = cbOf(cat), { error } = await sb.from('category_budgets').delete().eq('id', b.id); if (error) return toast('Não foi possível excluir.', 1); toast('Orçamento excluído.'); location.hash = '#financeiro?orcamentos'; };
 }
 function catView(cat) {
-  const b = cbOf(cat); if (!b) return '<p class="empty">Esta categoria não tem orçamento lançado.</p><a class="btn-cancel" href="#financeiro?orcamentos">Voltar</a>';
+  const b = cbRow(cat); if (!b) return `<p class="empty">${S.fin.budget > 0 ? 'Esta categoria não tem orçamento.' : 'Defina o orçamento total da obra para ter o orçamento por categoria.'}</p><a class="btn-cancel" href="#financeiro?orcamentos">Voltar</a>`;
   const eff = cbEff(b), list = S.exp.filter(e => inCat(e, b.category)), { pago, comp } = splitPay(list), disp = Math.max(0, eff - pago - comp), est = pago + comp - eff;
   const line = (lbl, v, tn) => `<div class="cline"><div class="ctop"><span>${lbl}</span><b>${brl(v)}</b></div>${oBar(pctN(v, eff), tn)}</div>`;
   const by = {}; list.forEach(e => { const k = subOf(e), key = nrm(k); (by[key] = by[key] || { name: k, items: [] }).items.push(e); });
@@ -214,11 +212,11 @@ function catView(cat) {
   const srows = subs.map((s, i) => { const tot = s.items.reduce((a, e) => a + Number(e.amount), 0), p = pctN(tot, eff), sp = splitPay(s.items), big = s.items.reduce((m, e) => Number(e.amount) > Number(m.amount) ? e : m, s.items[0]), last = s.items[0];   // lista já vem da mais recente para a mais antiga
     return `<div class="orow sub"><a class="olinkrow" href="#financeiro?sub=${encQ(b.category)}&${encQ(s.name)}"><span class="onum">${i + 1}.</span><span class="obody"><span class="otop"><b>${esc(s.name)}</b><strong>${brl(tot)}</strong></span>${oBar(p, barTone(p), true)}<small class="mute">${p}% do orçamento da categoria</small></span></a><button type="button" class="oarr" data-subx aria-expanded="false" aria-label="Ver detalhes de ${esc(s.name)}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
       <div class="opanel" hidden><div class="pgrid"><span>Realizado (pago)</span><b>${brl(sp.pago)}</b><span>Comprometido (a pagar)</span><b>${brl(sp.comp)}</b><span>Lançamentos</span><b>${s.items.length}</b><span>Maior lançamento</span><b>${brl(big.amount)}<small class="mute"> ${esc(big.description)}</small></b><span>Último lançamento</span><b>${fmt(last.spent_on)}</b></div><a class="link olist" href="#financeiro?sub=${encQ(b.category)}&${encQ(s.name)}">Ver todos os lançamentos ›</a></div>`; }).join('');
-  return `<div class="card ocat"><h3>${esc(b.category)}</h3><div class="fbig">${brl(eff)}${S.fin.budget > 0 ? `<small class="fpct">${pctTxt(eff / S.fin.budget * 100)}% do geral</small>` : ''}</div><a class="link fedt oedit" href="#financeiro?orcedit=${encQ(b.category)}">Editar</a><p class="mute fsub">Orçamento previsto</p>${line('Realizado (pago)', pago, 'g')}${line('Comprometido (a pagar)', comp, 'o')}${line('Disponível', disp, 'b')}<span class="opill">${pctN(pago, eff)}% já pago</span>${est > 0 ? `<p class="owarn">Acima do orçamento da categoria em ${brl(est)}.</p>` : ''}</div>
+  return `<div class="card ocat"><h3>${esc(b.category)}</h3><div class="fbig">${brl(eff)}${S.fin.budget > 0 ? `<small class="fpct">${pctTxt(eff / S.fin.budget * 100)}% do geral</small>` : ''}</div><a class="link fedt oedit" href="#financeiro?orcedit=${encQ(b.category)}">${b.auto ? 'Definir valor' : 'Editar'}</a><p class="mute fsub">Orçamento previsto${b.auto ? ' · divisão automática do orçamento geral' : ''}</p>${line('Realizado (pago)', pago, 'g')}${line('Comprometido (a pagar)', comp, 'o')}${line('Disponível', disp, 'b')}<span class="opill">${pctN(pago, eff)}% já pago</span>${est > 0 ? `<p class="owarn">Acima do orçamento da categoria em ${brl(est)}.</p>` : ''}</div>
     <h3 class="osec">Gastos por subcategoria</h3>${srows ? `<div class="card ocard">${srows}</div>` : '<p class="empty">Nenhuma despesa lançada nesta categoria.</p>'}<a class="btn-cancel" href="#financeiro?orcamentos">Voltar aos orçamentos</a>`;
 }
 function subView(cat, sub) {
-  const b = cbOf(cat), eff = b ? cbEff(b) : 0, list = S.exp.filter(e => inCat(e, cat) && nrm(subOf(e)) === nrm(sub)), tot = list.reduce((a, e) => a + Number(e.amount), 0);   // S.exp já em ordem: mais recente primeiro
+  const b = cbRow(cat), eff = b ? cbEff(b) : 0, list = S.exp.filter(e => inCat(e, cat) && nrm(subOf(e)) === nrm(sub)), tot = list.reduce((a, e) => a + Number(e.amount), 0);   // S.exp já em ordem: mais recente primeiro
   return `<h2>${esc(sub)}</h2><p class="mute">${esc(cat)} · ${list.length} ${list.length === 1 ? 'lançamento' : 'lançamentos'} · ${brl(tot)}${eff ? ` · ${pctN(tot, eff)}% do orçamento da categoria` : ''}</p>${list.map(e => xCardHtml(e, `<p class="xpct">${eff ? pctN(Number(e.amount), eff) : 0}% do orçamento da categoria</p>`)).join('') || '<p class="empty">Nenhum lançamento nesta subcategoria.</p>'}<a class="btn-cancel" href="#financeiro?cat=${encQ(cat)}">Voltar à categoria</a>`;
 }
 function dayArg(q) { const mm = /(?:^|&)mes=(\d{4})-(\d{2})(?:&|$)/.exec(q || ''); if (mm && +mm[2] >= 1 && +mm[2] <= 12) return { y: +mm[1], m: +mm[2] - 1, d: null }; const m = /(?:^|&)dia=(\d{4})-(\d{2})-(\d{2})(?:&|$)/.exec(q || ''); if (!m) return null; const y = +m[1], mo = +m[2] - 1, d = +m[3], x = new Date(y, mo, d); return x.getMonth() === mo && x.getDate() === d ? { y, m: mo, d } : null; }   // #tela?dia=AAAA-MM-DD (usado pelo ASTI)
@@ -517,9 +515,10 @@ const views = {
     { const mc = /^conta=([^&]+)(?:&de=(\w+))?$/.exec(q); if (mc) { contaDetail(dq(mc[1]), mc[2]); return; } const ml = q.startsWith('contas&') && /(?:^|&)lista=(avencer|vencidas|pagas|prox15)(?:&|$)/.exec(q); if (ml) { contasLista(ml[1]); return; } }
     if (q === 'contas' || q.startsWith('contas&')) { const n = new Date(), da = dayArg(q); S.fc = da ? { y: da.y, m: da.m, sel: da.d, pin: !!da.d } : { y: n.getFullYear(), m: n.getMonth(), sel: null }; app.innerHTML = '<h2>Contas a pagar</h2><div class="card fpanel" id="fpanel"></div><div class="card" id="fcal"></div>'; contasPaint(); if (da && da.d) pinScroll('#fcal'); return; }
     if (q === 'orcamentos') { app.innerHTML = orcView(); orcBudgetInit(); return; }
+    if ((q === 'orcnova' || q.startsWith('orcedit=')) && !(S.fin.budget > 0)) { app.innerHTML = '<p class="empty">Defina primeiro o orçamento total da obra para lançar orçamentos por categoria.</p><a class="btn-cancel" href="#financeiro?orcamentos">Definir orçamento total</a>'; return; }
     if (q === 'orcnova') { app.innerHTML = orcForm(); orcFormInit(); return; }
     let m;
-    if ((m = /^orcedit=(.+)$/.exec(q))) { const c = dq(m[1]); if (!cbOf(c)) { app.innerHTML = '<p class="empty">Esta categoria não tem orçamento lançado.</p><a class="btn-cancel" href="#financeiro?orcamentos">Voltar</a>'; return; } app.innerHTML = orcForm(c); orcFormInit(c); return; }
+    if ((m = /^orcedit=(.+)$/.exec(q))) { const c = dq(m[1]); if (!cbRow(c)) { app.innerHTML = '<p class="empty">Esta categoria não tem orçamento lançado.</p><a class="btn-cancel" href="#financeiro?orcamentos">Voltar</a>'; return; } app.innerHTML = orcForm(c); orcFormInit(c); return; }
     if ((m = /^cat=(.+)$/.exec(q))) { app.innerHTML = catView(dq(m[1])); return; }
     if ((m = /^sub=([^&]+)&(.+)$/.exec(q))) { app.innerHTML = subView(dq(m[1]), dq(m[2])); return; }
     app.innerHTML = '<div id="fin"></div>'; finPaint();
@@ -1302,16 +1301,23 @@ async function qSpend(sl) {
   }
   return rp(t, { ctx: { k: 'spend', cat: sl.cat, per: sl.per, res: R }, offer: sl.cat ? { t: 'últimas despesas ' + (sl.cat ? 'de ' + sl.cat : ''), l: 'Ver últimas despesas' } : { t: 'orçamento por categoria', l: 'Ver orçamento por categoria' }, ask: sl.cat ? `Quer ver as últimas despesas de ${sl.cat}?` : 'Quer ver como está o orçamento de cada categoria?', chips: [{ l: 'Contas a vencer', t: 'quais contas vencem esta semana' }, { l: 'Lançar despesa', t: 'lançar uma despesa' }] });
 }
+function asCatRows(D, rid, gen) {   // mesma regra do app: sem orçamento geral não há por categoria; as sem valor próprio dividem o restante igualmente
+  if (!(gen > 0)) return [];
+  const own = D.cb.filter(b => b.residence_id === rid), eff = b => b.pct != null ? gen * Number(b.pct) / 100 : Number(b.amount || 0), rest = xCats(D.cats, D.ex.filter(e => e.residence_id === rid)).filter(c => !own.some(b => nrm(b.category) === nrm(c))), used = own.reduce((a, b) => a + eff(b), 0), share = rest.length ? Math.max(0, gen - used) / rest.length : 0;
+  return [...own.map(b => ({ category: b.category, eff: eff(b) })), ...rest.map(c => ({ category: c, eff: share, auto: true }))];
+}
 async function qBudget(sl) {
   const R = sl.res, D = await asData(R.list.map(r => r.id)); const out = [];
   for (const r of R.list) {
-    const gen = asBudget(D, r.id), all = D.ex.filter(e => e.residence_id === r.id), tot = asSum(all, e => e.amount), cbs = D.cb.filter(b => b.residence_id === r.id);
+    const gen = asBudget(D, r.id), all = D.ex.filter(e => e.residence_id === r.id), tot = asSum(all, e => e.amount), cbs = asCatRows(D, r.id, gen);
     let t = R.list.length > 1 ? `**${r.name || r.code}**\n` : '';
-    if (sl.cat) { const b = cbs.find(x => nrm(x.category) === nrm(sl.cat)), eff = b ? (b.pct != null ? gen * Number(b.pct) / 100 : Number(b.amount || 0)) : 0, used = asSum(all.filter(e => inCat(e, sl.cat)), e => e.amount);
-      t += eff > 0 ? `**${sl.cat}**: orçamento de ${brl(eff)}, já usou ${brl(used)} (${pctN(used, eff)}%) — ${asLimit(pctN(used, eff))[0]}${used < eff ? `. Restam ${brl(eff - used)}` : `. Excedeu ${brl(used - eff)}`}.` : `A categoria **${sl.cat}** ainda não tem orçamento definido (já foram lançados ${brl(used)}).`; }
+    if (sl.cat) { const b = cbs.find(x => nrm(x.category) === nrm(sl.cat)), eff = b ? b.eff : 0, used = asSum(all.filter(e => inCat(e, sl.cat)), e => e.amount);
+      t += eff > 0 ? `**${sl.cat}**: orçamento de ${brl(eff)}, já usou ${brl(used)} (${pctN(used, eff)}%) — ${asLimit(pctN(used, eff))[0]}${used < eff ? `. Restam ${brl(eff - used)}` : `. Excedeu ${brl(used - eff)}`}.` : (gen > 0 ? `A categoria **${sl.cat}** ainda não tem orçamento definido (já foram lançados ${brl(used)}).` : `Ainda não há orçamento geral, então não há orçamento por categoria (já foram lançados ${brl(used)} em **${sl.cat}**).`); }
     else {
       t += gen > 0 ? `Orçamento geral: **${brl(gen)}**. Já foi lançado ${brl(tot)} (${pctN(tot, gen)}%) — ${asLimit(pctN(tot, gen))[0]}${tot < gen ? `. Disponível: ${brl(gen - tot)}` : `. Excedeu ${brl(tot - gen)}`}.` : `O orçamento geral ainda não foi definido. Já foram lançados ${brl(tot)}.`;
-      if (cbs.length) t += '\n' + cbs.map(b => { const eff = b.pct != null ? gen * Number(b.pct) / 100 : Number(b.amount || 0), u = asSum(all.filter(e => inCat(e, b.category)), e => e.amount), p = pctN(u, eff); return `• ${b.category}: ${brl(u)} de ${brl(eff)} (${p}%)${p > 100 ? ' ⚠' : ''}`; }).join('\n');
+      const sh = cbs.filter(b => b.auto), vis = cbs.filter(b => !b.auto || asSum(all.filter(e => inCat(e, b.category)), e => e.amount) > 0);
+      if (vis.length) t += '\n' + vis.map(b => { const eff = b.eff, u = asSum(all.filter(e => inCat(e, b.category)), e => e.amount), p = pctN(u, eff); return `• ${b.category}: ${brl(u)} de ${brl(eff)} (${p}%)${p > 100 ? ' ⚠' : ''}${b.auto ? ' — divisão automática' : ''}`; }).join('\n');
+      if (sh.length) t += `\nAs ${sh.length} categorias sem valor próprio dividem igualmente o restante do orçamento geral (${brl(sh[0].eff)} cada).`;
     }
     out.push(t);
   }
@@ -1603,7 +1609,7 @@ async function asExec(d) {
       const r = await sb.from('expense_installments').update({ paid_on: todayIso() }).eq('id', f.inst); if (r.error) throw r.error; const c = f.cands.find(x => x.id === f.inst); msg = `Feito! Marquei como paga: **${c.label}**.`;
     } else if (d.type === 'budget') {
       if (f.scope === 'geral') { const r = await sb.rpc('set_residence_budget', { p_id: rid, p_value: f.amount }); if (r.error) throw r.error; msg = `Orçamento geral atualizado para **${brl(f.amount)}**.`; }
-      else { if (f.catNew) { await sb.from('expense_categories').insert({ name: f.cat }); } const D = await asData([rid], true), ex = D.cb.find(b => nrm(b.category) === nrm(f.cat));
+      else { if (!(asBudget(await asData([rid], true), rid) > 0)) throw new Error('o orçamento geral ainda não foi definido; defina-o primeiro'); if (f.catNew) { await sb.from('expense_categories').insert({ name: f.cat }); } const D = await asData([rid], true), ex = D.cb.find(b => nrm(b.category) === nrm(f.cat));
         const r = ex ? await sb.from('category_budgets').update({ amount: f.amount, pct: null }).eq('id', ex.id) : await sb.from('category_budgets').insert({ residence_id: rid, category: f.cat, amount: f.amount, pct: null }); if (r.error) throw r.error; msg = `Orçamento de **${f.cat}** atualizado para **${brl(f.amount)}**.`; }
     }
   } catch (e) { err = e; }
