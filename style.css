@@ -465,3 +465,12 @@ span.cday.sel{outline:2px solid var(--gold);outline-offset:1px;background:#3dc08
 .clink{display:block;position:relative;color:inherit;text-decoration:none;padding-right:34px}.clink .chev{position:absolute;right:14px;top:50%;transform:translateY(-50%);font-size:1.4rem;color:var(--mute)}
 .clink.cur{border-color:var(--gold)}
 .cdet p{margin:10px 0}.cdet .cdv{font-size:1.5rem}
+
+/* Financeiro: visão geral (orçamento zerado) */
+.fov .fkick{margin:14px 0 2px;color:var(--mute);font-size:.8rem;letter-spacing:.05em}
+.fov .fbig{color:var(--ink)}
+a.fmetl{display:block;color:inherit;text-decoration:none;border-radius:12px;padding:4px 6px;margin:-4px -6px}
+a.fmetl:active{background:#ffffff0d}
+.fmetl.t1 .ico{color:#e0a43a}.fmetl.t2 .ico{color:#e5534b}.fmetl.t3 .ico{color:#5aa7e8}.fmetl.t4 .ico{color:var(--gold)}
+.fmetl.t2 b{color:#f08a8a}
+.xlinkall{display:inline-block;margin:2px 0 10px;color:var(--gold);text-decoration:none;font-weight:600}

@@ -30,7 +30,7 @@ function ask(msg, ok = 'Excluir') {
   });
 }
 
-const APP_VERSION = '2026.10.21-67'; // mostrada no Perfil; acompanha o ?v= dos arquivos no index.html
+const APP_VERSION = '2026.10.21-68'; // mostrada no Perfil; acompanha o ?v= dos arquivos no index.html
 // Dentro do aplicativo (Median/WebView) o Google bloqueia o login por OAuth; lá o acesso é por e-mail e senha.
 let REC_FLOW = /[#&]type=recovery/.test(location.hash);   // aberto pelo link de recuperação de senha
 const IN_APP = /median|gonative/i.test(navigator.userAgent);
@@ -111,7 +111,18 @@ const TILES = [['estrutura', 'Estrutura', 'Steel Frame', 'layers'], ['sistemas',
 const BCAT = { estrutura: 'Estrutura', materiais: 'Materiais', sistemas: 'Sistemas', infraestrutura: 'Infraestrutura' };   // valor gravado em building_items.category (igual ao painel admin)
 const BCARDS = [['estrutura', 'Estruturas', 'home'], ['materiais', 'Materiais', 'layers'], ['sistemas', 'Sistemas', 'drop'], ['infraestrutura', 'Infraestrutura', 'estrada']], BLAB = Object.fromEntries(BCARDS.map(x => [x[0], x[1]]));   // mesmos 4 cards do painel admin
 const pct = (v, t) => t > 0 ? Math.round(v / t * 100) + '%' : '0%';
+function finPaintOv() {   // orçamento zerado: destaque para as despesas realizadas; cada número abre a tela correspondente
+  const f = S.fin, t = new Date(), pre = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0'), mes = (S.exp || []).filter(e => String(e.spent_on).startsWith(pre)).reduce((a, e) => a + Number(e.amount), 0);
+  const tiles = [['calclock', 'Contas a pagar', brlS(sumOf(listOf('avencer'))), '#financeiro?contas&lista=avencer', 't1'], ['alert', 'Contas vencidas', brlS(sumOf(listOf('vencidas'))), '#financeiro?contas&lista=vencidas', 't2'], ['trend', `Gastos de ${MESES[t.getMonth()]}/${t.getFullYear()}`, brlS(mes), '#custos', 't3'], ['receipt', 'Despesas registradas', String((S.exp || []).length), '#custos?todas', 't4']];
+  $('#fin').innerHTML = `<div class="card fcard fov"><h3>FINANCEIRO DA OBRA</h3><span class="obadge good fbadge">Visão geral</span>
+    <p class="fkick">TOTAL DE DESPESAS REALIZADAS</p><div class="fbig">${brl(f.spent)}</div><p class="mute fsub">Total efetivamente pago até o momento</p>
+    <div class="fgrid">${tiles.map(([ic, lbl, v, h, c]) => `<a class="fmet fmetl ${c}" href="${h}">${ico(IC[ic])}<b>${v}</b><span>${lbl}</span></a>`).join('')}</div>
+    <button type="button" class="link fedt" data-fedit>Definir orçamento da obra</button></div>
+    ${FIN_NAV}`;
+}
+const FIN_NAV = `<div class="cgrid">${[['orcamentos', 'Orçamentos', 'Planejado x realizado', 'pie'], ['contas', 'Contas a pagar', 'Vencimentos e pagamentos', 'calendar'], ['custos', 'Despesas', 'Lançamentos financeiros', 'receipt'], ['relatorios', 'Relatórios', 'Gráficos e indicadores', 'trend']].map(([h, t, s, i]) => `<a class="card ccard" href="${h === 'custos' ? '#custos' : '#financeiro?' + h}">${ico(IC[i])}<b>${t}</b><small class="mute">${s}</small></a>`).join('')}</div>`;
 function finPaint(edit) {
+  if (!edit && !(S.fin.budget > 0)) return finPaintOv();   // sem orçamento definido → visão geral das despesas
   const f = S.fin, saldo = f.budget - f.spent, card = ([ic, lbl, v, neg]) => `<div class="fmet">${ico(IC[ic])}<b class="${neg ? 'neg' : ''}">${brl(v)}<small>${pct(v, f.budget)}</small></b><span>${lbl}</span></div>`;
   $('#fin').innerHTML = `<div class="card fcard"><h3>ORÇAMENTO DA OBRA</h3>${f.budget > 0 && !edit ? `<span class="obadge ${f.all > f.budget ? 'bad' : 'good'} fbadge">${f.all > f.budget ? 'Acima do limite' : 'Dentro do limite'}</span>` : ''}${edit ? `<form id="fbf" class="fedit"><label>Orçamento total planejado<input id="fbv" inputmode="numeric" autocomplete="off" value="${brl(f.budget)}"></label><div class="frow"><button class="btn-main">Salvar</button><button type="button" class="btn-cancel" data-fcancel>Cancelar</button></div></form>` : `<div class="fbig">${brl(f.budget)}</div><p class="mute fsub">Orçamento total planejado</p>${f.budget > 0 ? `${oBar(pctN(f.all, f.budget), f.all > f.budget ? 'r' : 'g')}<div class="oleg"><span>${pctN(f.all, f.budget)}% utilizado</span><span>${Math.max(0, 100 - pctN(f.all, f.budget))}% disponível</span></div>` : ''}<button type="button" class="link fedt" data-fedit>Editar</button>`}
     <div class="fgrid">${[['wallet', 'Total realizado', f.spent], ['calclock', 'Contas a pagar', f.pay], ['trend', 'Saldo do orçamento', saldo, saldo < 0], ['alert', 'Contas vencidas', f.late]].map(card).join('')}</div></div>
@@ -512,7 +523,7 @@ const views = {
     S.exp = ex || []; S.xcats = xCats(cs || [], S.exp); S.xsubs = ss || []; await instLoad();
     if (S.nova) { app.innerHTML = xForm({}, 'new'); return; }
     if (S.xv) { const x = S.exp.find(z => String(z.id) === S.xv.id); if (!x) return app.innerHTML = '<p class="empty">Não foi possível encontrar este lançamento.</p><a class="btn-cancel" href="#custos">Voltar</a>'; app.innerHTML = xForm(x, S.xv.m === 'ver' ? 'view' : 'edit'); return; }
-    const now = new Date(); S.xm = { y: now.getFullYear(), m: now.getMonth() };
+    const now = new Date(); S.xm = { y: now.getFullYear(), m: now.getMonth() }; S.xall = S.q === 'todas';
     app.innerHTML = `<h2>Despesas</h2><p class="mute">Acompanhe os gastos da sua obra.</p><div class="card xsum"><b>Resumo dos gastos</b><div id="xs"></div></div><a class="newreq" href="#custos?nova">+ Lançar despesa</a><div id="xh"></div>`;
     xPaint();
   },
@@ -757,8 +768,9 @@ function xPaint() {
   const segs = rows.map(([c, v]) => { const p = tot ? v / tot * 100 : 0, el = `<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${xColor(c)}" stroke-width="6" stroke-dasharray="${p.toFixed(3)} ${(100 - p).toFixed(3)}" stroke-dashoffset="${(25 - acc).toFixed(3)}"/>`; acc += p; return el; }).join('');
   const nw = ex.filter(e => e.warranty_months).length, xs = $('#xs'); if (xs) xs.innerHTML = tot ? `<p class="mute">${ex.length} ${ex.length === 1 ? 'lançamento' : 'lançamentos'} · ${nw} com garantia</p><div class="xdon"><div class="xring"><svg viewBox="0 0 42 42" role="img" aria-label="Gastos por categoria"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="#ffffff14" stroke-width="6"/>${segs}</svg><div class="xcen"><small>Total</small><b>${brl(tot)}</b></div></div>
     <ul class="xleg">${rows.map(([c, v]) => `<li><i style="background:${xColor(c)}"></i><span>${esc(c)}</span><em>${(v / tot * 100).toFixed(1).replace('.', ',')}%</em><b>${brl(v)}</b></li>`).join('')}</ul></div>` : '<p class="empty">Nenhuma despesa lançada ainda.</p>';
+  if (S.xall) { const xa = $('#xh'); if (xa) xa.innerHTML = `<p class="xmt">Todas as despesas registradas: <b>${brl(tot)}</b> · ${ex.length} ${ex.length === 1 ? 'lançamento' : 'lançamentos'}</p><a class="link xlinkall" href="#custos">Ver por mês</a>` + (ex.map(e => xCardHtml(e)).join('') || '<p class="empty">Nenhuma despesa lançada ainda.</p>'); return; }
   const { y, m } = S.xm, pre = y + '-' + String(m + 1).padStart(2, '0'), mes = ex.filter(e => String(e.spent_on).startsWith(pre)), mt = mes.reduce((a, e) => a + Number(e.amount), 0), xh = $('#xh'); if (!xh) return;
-  xh.innerHTML = `<div class="calhead"><button type="button" data-xm="-1" aria-label="Mês anterior">‹</button><b>${MESES[m]} ${y}</b><button type="button" data-xm="1" aria-label="Próximo mês">›</button></div><p class="xmt">Total do mês: <b>${brl(mt)}</b> · ${mes.length} ${mes.length === 1 ? 'lançamento' : 'lançamentos'}</p>` +
+  xh.innerHTML = `<div class="calhead"><button type="button" data-xm="-1" aria-label="Mês anterior">‹</button><b>${MESES[m]} ${y}</b><button type="button" data-xm="1" aria-label="Próximo mês">›</button></div><p class="xmt">Total do mês: <b>${brl(mt)}</b> · ${mes.length} ${mes.length === 1 ? 'lançamento' : 'lançamentos'}</p><a class="link xlinkall" href="#custos?todas">Ver todas as despesas</a>` +
     (mes.map(e => xCardHtml(e)).join('') || '<p class="empty">Nenhuma despesa neste mês.</p>');
 }
 // Campos de data e hora com seletor verde (o do navegador não aceita cor): digitar com máscara ou abrir o seletor
@@ -922,7 +934,7 @@ function crumbs(h) {
   const fq = h === 'financeiro' && S.q ? (() => { const dq = t => { try { return decodeURIComponent(t); } catch { return t; } }, F = ['financeiro', 'Financeiro'], O = ['financeiro?orcamentos', 'Orçamentos'], m1 = /^(cat|orcedit)=(.+)$/.exec(S.q), m2 = /^sub=([^&]+)&(.+)$/.exec(S.q);
     const C = ['financeiro?contas', 'Contas a pagar'], mL = /(?:^|&)lista=(avencer|vencidas|pagas|prox15)(?:&|$)/.exec(S.q), mC = /^conta=([^&]+)(?:&de=(\w+))?$/.exec(S.q);
     return mC ? [F, C, ...(mC[2] && FL[mC[2]] ? [['financeiro?contas&lista=' + mC[2], FL[mC[2]][0]]] : []), ['', 'Detalhe da conta']] : S.q.startsWith('contas&') && mL ? [F, C, ['', FL[mL[1]][0]]] : S.q === 'contas' || S.q.startsWith('contas&') ? [F, ['', 'Contas a pagar']] : S.q === 'orcamentos' ? [F, ['', 'Orçamentos']] : S.q === 'orcnova' ? [F, O, ['', 'Lançar orçamento']] : m1 ? (m1[1] === 'cat' ? [F, O, ['', esc(dq(m1[2]))]] : [F, O, ['financeiro?cat=' + m1[2], esc(dq(m1[2]))], ['', 'Editar orçamento']]) : m2 ? [F, O, ['financeiro?cat=' + m2[1], esc(dq(m2[1]))], ['', esc(dq(m2[2]))]] : null; })() : null;
-  const c = fq ? fq : h === 'documentos' && DCATS[S.q] ? [['casa', 'Minha Casa'], ['documentos', 'Documentos'], ['', DCATS[S.q].l]] : h === 'custos' && (S.nova || S.xv) ? [['financeiro', 'Financeiro'], ['custos', 'Despesas'], ['', S.xv ? (S.xv.m === 'ver' ? 'Visualizar despesa' : 'Editar despesa') : 'Lançar despesa']] : h === 'mais' && S.q && PFT[S.q] ? [['mais', 'Perfil'], ['', PFT[S.q]]] : h === 'detalhe' ? [['casa', 'Minha Casa'], ['cronograma', 'Cronograma'], ['', 'Detalhe']] : h === 'assistencia' && S.nova ? [['assistencia', 'Suporte'], ['', 'Nova solicitação']] : CR[h]; if (!c || !app.firstElementChild || app.querySelector('.crumbs')) return;
+  const c = fq ? fq : h === 'documentos' && DCATS[S.q] ? [['casa', 'Minha Casa'], ['documentos', 'Documentos'], ['', DCATS[S.q].l]] : h === 'custos' && (S.nova || S.xv) ? [['financeiro', 'Financeiro'], ['custos', 'Despesas'], ['', S.xv ? (S.xv.m === 'ver' ? 'Visualizar despesa' : 'Editar despesa') : 'Lançar despesa']] : h === 'custos' && S.q === 'todas' ? [['financeiro', 'Financeiro'], ['custos', 'Despesas'], ['', 'Todas as despesas']] : h === 'mais' && S.q && PFT[S.q] ? [['mais', 'Perfil'], ['', PFT[S.q]]] : h === 'detalhe' ? [['casa', 'Minha Casa'], ['cronograma', 'Cronograma'], ['', 'Detalhe']] : h === 'assistencia' && S.nova ? [['assistencia', 'Suporte'], ['', 'Nova solicitação']] : CR[h]; if (!c || !app.firstElementChild || app.querySelector('.crumbs')) return;
   const last = c.length - 1, items = [['home', 'Início'], ...c].map(([href, t], i, a) => i === a.length - 1 ? `<li aria-current="page">${t}</li>` : `<li><a href="#${href}">${t}</a></li>`);
   app.insertAdjacentHTML('afterbegin', `<ol class="crumbs" aria-label="Você está em">${items.join('<li class="sep" aria-hidden="true">›</li>')}</ol>`);
 }
@@ -1374,6 +1386,7 @@ const AS_NAV = [   // [expressão, destino, nome da tela] — do mais específic
   [/\bconstrutoras?\b/, '#documentos?cons', 'Construtoras'], [/\barquitetura\b/, '#documentos?arq', 'Arquitetura'], [/\b(planta interativa|pontos da planta|planta da casa)\b/, '#planta', 'Planta técnica'],
   [/\b(documentos?|arquivos|pdfs?)\b/, '#documentos', 'Documentos'],
   [/\bcontas? (vencidas?|atrasadas?|em atraso)\b/, '#financeiro?contas&lista=vencidas', 'Contas vencidas'], [/\bcontas? (pagas?|quitadas?)\b/, '#financeiro?contas&lista=pagas', 'Contas pagas'], [/\bcontas? a vencer\b/, '#financeiro?contas&lista=avencer', 'Contas a vencer'], [/\b(proximos vencimentos|contas dos proximos (15|quinze) dias|vencimentos dos proximos (15|quinze) dias)\b/, '#financeiro?contas&lista=prox15', 'Próximos 15 dias'],
+  [/\btodas as (despesas|lancamentos)\b/, '#custos?todas', 'Todas as despesas'],
   [/\b(contas a pagar|calendario financeiro|calendario de contas)\b/, '#financeiro?contas', 'Contas a pagar'], [/\borcamentos?\b/, '#financeiro?orcamentos', 'Orçamentos'], [/\b(despesas?|gastos|custos|lancamentos)\b/, '#custos', 'Despesas'], [/\b(financeiro|financas)\b/, '#financeiro', 'Financeiro'],
   [/\bgarantias?\b/, '#garantias', 'Garantias'], [/\b(manutencoes|manutencao|inspecoes)\b/, '#manutencao', 'Manutenções'], [/\bequipamentos?\b/, '#equipamentos', 'Equipamentos'],
   [/\b(sistemas|instalacoes|eletrica|hidraulica)\b/, '#sistemas', 'Sistemas'], [/\bmateriais\b/, '#materiais', 'Materiais'], [/\binfraestrutura\b/, '#infraestrutura', 'Infraestrutura'], [/\bestruturas?\b/, '#estrutura', 'Estruturas'], [/\b(construcao|obra)\b/, '#construcao', 'Construção'],
