@@ -30,7 +30,7 @@ function ask(msg, ok = 'Excluir') {
   });
 }
 
-const APP_VERSION = '2026.10.21-68'; // mostrada no Perfil; acompanha o ?v= dos arquivos no index.html
+const APP_VERSION = '2026.10.21-69'; // mostrada no Perfil; acompanha o ?v= dos arquivos no index.html
 // Dentro do aplicativo (Median/WebView) o Google bloqueia o login por OAuth; lá o acesso é por e-mail e senha.
 let REC_FLOW = /[#&]type=recovery/.test(location.hash);   // aberto pelo link de recuperação de senha
 const IN_APP = /median|gonative/i.test(navigator.userAgent);
@@ -116,8 +116,7 @@ function finPaintOv() {   // orçamento zerado: destaque para as despesas realiz
   const tiles = [['calclock', 'Contas a pagar', brlS(sumOf(listOf('avencer'))), '#financeiro?contas&lista=avencer', 't1'], ['alert', 'Contas vencidas', brlS(sumOf(listOf('vencidas'))), '#financeiro?contas&lista=vencidas', 't2'], ['trend', `Gastos de ${MESES[t.getMonth()]}/${t.getFullYear()}`, brlS(mes), '#custos', 't3'], ['receipt', 'Despesas registradas', String((S.exp || []).length), '#custos?todas', 't4']];
   $('#fin').innerHTML = `<div class="card fcard fov"><h3>FINANCEIRO DA OBRA</h3><span class="obadge good fbadge">Visão geral</span>
     <p class="fkick">TOTAL DE DESPESAS REALIZADAS</p><div class="fbig">${brl(f.spent)}</div><p class="mute fsub">Total efetivamente pago até o momento</p>
-    <div class="fgrid">${tiles.map(([ic, lbl, v, h, c]) => `<a class="fmet fmetl ${c}" href="${h}">${ico(IC[ic])}<b>${v}</b><span>${lbl}</span></a>`).join('')}</div>
-    <button type="button" class="link fedt" data-fedit>Definir orçamento da obra</button></div>
+    <div class="fgrid">${tiles.map(([ic, lbl, v, h, c]) => `<a class="fmet fmetl ${c}" href="${h}">${ico(IC[ic])}<b>${v}</b><span>${lbl}</span></a>`).join('')}</div></div>
     ${FIN_NAV}`;
 }
 const FIN_NAV = `<div class="cgrid">${[['orcamentos', 'Orçamentos', 'Planejado x realizado', 'pie'], ['contas', 'Contas a pagar', 'Vencimentos e pagamentos', 'calendar'], ['custos', 'Despesas', 'Lançamentos financeiros', 'receipt'], ['relatorios', 'Relatórios', 'Gráficos e indicadores', 'trend']].map(([h, t, s, i]) => `<a class="card ccard" href="${h === 'custos' ? '#custos' : '#financeiro?' + h}">${ico(IC[i])}<b>${t}</b><small class="mute">${s}</small></a>`).join('')}</div>`;
@@ -170,11 +169,18 @@ async function finLoad() {
   const sp = splitPay(S.exp); const late = S.inst.filter(i => instSt(i) === 'late').reduce((a, i) => a + Number(i.amount), 0); S.fin = { id: rid, budget: Number((rs && rs.budget) || 0), spent: sp.pago, pay: Math.max(0, sp.comp - late), late, all: sp.pago + sp.comp };
   await seedCats();
 }
+function orcBudgetInit() {   // campo editável do orçamento total (máscara em reais); padrão R$ 0,00
+  const i = $('#obtv'), fm = $('#obtf'); if (!i || !fm) return;
+  i.oninput = () => { const d = i.value.replace(/\D/g, '').slice(0, 14); i.value = brl(Number(d || 0) / 100); };
+  i.onfocus = () => i.select();
+  fm.onsubmit = async e => { e.preventDefault(); const f = S.fin, v = Number(i.value.replace(/\D/g, '') || 0) / 100, { data, error } = await sb.rpc('set_residence_budget', { p_id: f.id, p_value: v }); if (error) return toast('Não foi possível salvar o orçamento: ' + error.message, 1); f.budget = Number(data ?? v); app.innerHTML = orcView(); crumbs('financeiro'); orcBudgetInit(); toast('Orçamento salvo.'); };
+}
 function orcView() {   // categorias orçadas (o orçamento geral fica na tela Financeiro)
   const f = S.fin, alloc = (S.cbud || []).reduce((a, b) => a + cbEff(b), 0);
   const rows = (S.cbud || []).map((b, i) => { const eff = cbEff(b), u = S.exp.filter(e => inCat(e, b.category)).reduce((a, e) => a + Number(e.amount), 0), p = pctN(u, eff), tn = barTone(p);
     return `<a class="orow" href="#financeiro?cat=${encQ(b.category)}"><span class="onum">${i + 1}.</span><span class="obody"><span class="otop"><b>${esc(b.category)}</b><strong>${brl(eff)}</strong></span>${oBar(p, tn)}<small class="mute">${p}% do orçamento consumido${b.pct != null ? ` · ${String(b.pct).replace('.', ',')}% do geral` : ''}</small></span><span class="oarr" aria-hidden="true">›</span></a>`; }).join('');
-  return `<h2>Orçamentos</h2><div class="card ocard"><div class="ohead"><b>Orçamento por categoria</b><small class="mute">Distribuído: ${brl(alloc)}${f.budget > 0 ? ` (${pctN(alloc, f.budget)}% do geral)` : ''}</small></div>${alloc > f.budget && f.budget > 0 ? '<p class="owarn">A soma das categorias passa do orçamento geral.</p>' : ''}${f.budget > 0 ? '' : '<p class="mute">Defina o orçamento total na tela Financeiro.</p>'}${rows || '<p class="empty">Nenhuma categoria orçada ainda.</p>'}</div><a class="newreq" href="#financeiro?orcnova">+ Lançar orçamento de categoria</a><a class="btn-cancel" href="#financeiro">Voltar ao Financeiro</a>`;
+  const total = `<div class="card obcard"><b>Orçamento total da obra</b><form id="obtf" class="fedit"><label>Orçamento total planejado<input id="obtv" inputmode="numeric" autocomplete="off" value="${brl(f.budget)}"></label><button class="btn-main">Salvar orçamento</button></form><p class="mute">${f.budget > 0 ? 'O Financeiro mostra o planejado x realizado deste valor.' : 'Enquanto estiver em zero, o Financeiro mostra a visão geral das despesas. Informe um valor para acompanhar o orçamento.'}</p></div>`;
+  return `<h2>Orçamentos</h2>${total}<div class="card ocard"><div class="ohead"><b>Orçamento por categoria</b><small class="mute">Distribuído: ${brl(alloc)}${f.budget > 0 ? ` (${pctN(alloc, f.budget)}% do geral)` : ''}</small></div>${alloc > f.budget && f.budget > 0 ? '<p class="owarn">A soma das categorias passa do orçamento geral.</p>' : ''}${rows || '<p class="empty">Nenhuma categoria orçada ainda.</p>'}</div><a class="newreq" href="#financeiro?orcnova">+ Lançar orçamento de categoria</a><a class="btn-cancel" href="#financeiro">Voltar ao Financeiro</a>`;
 }
 const pctTxt = n => String(Math.round(n * 100) / 100).replace('.', ',');
 function orcForm(cat) {
@@ -510,7 +516,7 @@ const views = {
     await finLoad(); const dq = t => { try { return decodeURIComponent(t); } catch { return t; } };
     { const mc = /^conta=([^&]+)(?:&de=(\w+))?$/.exec(q); if (mc) { contaDetail(dq(mc[1]), mc[2]); return; } const ml = q.startsWith('contas&') && /(?:^|&)lista=(avencer|vencidas|pagas|prox15)(?:&|$)/.exec(q); if (ml) { contasLista(ml[1]); return; } }
     if (q === 'contas' || q.startsWith('contas&')) { const n = new Date(), da = dayArg(q); S.fc = da ? { y: da.y, m: da.m, sel: da.d, pin: !!da.d } : { y: n.getFullYear(), m: n.getMonth(), sel: null }; app.innerHTML = '<h2>Contas a pagar</h2><div class="card fpanel" id="fpanel"></div><div class="card" id="fcal"></div>'; contasPaint(); if (da && da.d) pinScroll('#fcal'); return; }
-    if (q === 'orcamentos') { app.innerHTML = orcView(); return; }
+    if (q === 'orcamentos') { app.innerHTML = orcView(); orcBudgetInit(); return; }
     if (q === 'orcnova') { app.innerHTML = orcForm(); orcFormInit(); return; }
     let m;
     if ((m = /^orcedit=(.+)$/.exec(q))) { const c = dq(m[1]); if (!cbOf(c)) { app.innerHTML = '<p class="empty">Esta categoria não tem orçamento lançado.</p><a class="btn-cancel" href="#financeiro?orcamentos">Voltar</a>'; return; } app.innerHTML = orcForm(c); orcFormInit(c); return; }

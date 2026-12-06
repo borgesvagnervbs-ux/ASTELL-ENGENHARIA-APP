@@ -474,3 +474,5 @@ a.fmetl:active{background:#ffffff0d}
 .fmetl.t1 .ico{color:#e0a43a}.fmetl.t2 .ico{color:#e5534b}.fmetl.t3 .ico{color:#5aa7e8}.fmetl.t4 .ico{color:var(--gold)}
 .fmetl.t2 b{color:#f08a8a}
 .xlinkall{display:inline-block;margin:2px 0 10px;color:var(--gold);text-decoration:none;font-weight:600}
+
+.obcard{margin-bottom:14px}.obcard>b{display:block;margin-bottom:6px}.obcard .fedit{margin:6px 0}.obcard .btn-main{margin-top:10px}.obcard p{margin:10px 0 0}
