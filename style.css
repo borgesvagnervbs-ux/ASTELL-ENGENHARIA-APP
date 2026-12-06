@@ -373,7 +373,7 @@ body.app .avatar.hasimg{padding:0;overflow:hidden}body.app .avatar .avimg{width:
 .fpct{white-space:nowrap}
 /* Controle financeiro: contas a pagar */
 .cf{background:#8a9aa6}.payopt{border-left:3px solid var(--gold);padding-left:12px;margin:4px 0 8px}.payopt[hidden],.payopt [hidden]{display:none}
-.fsum{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}.fsum div{background:#0b1623;border:1px solid var(--line);border-radius:12px;padding:10px 12px}.fsum small{display:block;color:var(--mute)}.fsum b{font-size:1.05rem}.fsum b.neg{color:#f08a8a}
+.fsum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}.fsum div,.fsum a{background:#0b1623;border:1px solid var(--line);border-radius:12px;padding:9px 10px;color:inherit;text-decoration:none;min-width:0}.fsum small{display:block;color:var(--mute);font-size:.74rem}.fsum b{display:block;font-size:.95rem;overflow-wrap:anywhere}.fsum b.neg{color:#f08a8a}.fsum b.pos{color:#4fd68a}
 .cpay u{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}.cpay p{margin:6px 0}.cst{display:inline;margin:0;font-size:.78rem;letter-spacing:.02em}.cst.paid{color:#4fd68a}.cst.soon{color:#f0a65a}.cst.late{color:#f08a8a}.cst.ok{color:var(--mute)}
 #fcal h3{margin:16px 0 8px}
 .cpay .cst{display:inline!important}
@@ -444,3 +444,24 @@ span.cday.sel{outline:2px solid var(--gold);outline-offset:1px;background:#3dc08
 .c3h{height:min(68vh,540px);min-height:320px;margin:10px 0}
 .c3row{display:flex;justify-content:space-between;gap:12px;margin:6px 0}
 .c3tot{border-top:1px solid var(--line);padding-top:8px;margin-top:10px}
+
+/* Contas a pagar: card-resumo, listas e detalhe */
+.fpanel{margin-bottom:14px}.fp-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.fp-head h3{margin:0;font-size:1.05rem}
+.fp-badge{background:#f0a65a26;color:#f0a65a;border-radius:99px;padding:3px 11px;font-size:.8rem;font-weight:700;white-space:nowrap}
+.fp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.fp-st{display:block;padding:10px 12px;border-radius:12px;background:#0b1623;border:1px solid var(--line);color:inherit;text-decoration:none}
+.fp-st small{display:block;color:var(--mute);font-size:.82rem}.fp-st b{display:block;font-size:1.3rem;margin:4px 0 2px}.fp-st i{font-style:normal;font-size:.74rem;color:var(--mute)}
+.c-warn{color:#f0a65a}.c-bad{color:#f08a8a}.c-ok{color:#4fd68a}.c-neu{color:var(--ink)}
+.fp-sep{height:1px;background:var(--line);margin:4px 0 14px}
+.fp-wrap{position:relative}.fp-list{max-height:330px;overflow-y:auto;overscroll-behavior:contain;margin-top:4px}
+.fp-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:13px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}.fp-row:last-child{border-bottom:0}
+.fp-l b{display:block}.fp-l small{color:var(--mute)}.fp-r{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:6px}.fp-r strong{white-space:nowrap}
+.pill{display:inline-block;border-radius:99px;padding:2px 11px;font-size:.78rem;font-weight:700;font-style:normal;white-space:nowrap}
+.pill.p0{background:#f0606026;color:#ff8b84}.pill.p1{background:#f0a65a26;color:#f0a65a}.pill.p2{background:#4fd68a26;color:#4fd68a}.pill.p3{background:#4a9cf026;color:#6db3ff}
+.pill.st-paid{background:#4fd68a26;color:#4fd68a}.pill.st-late{background:#f0606026;color:#ff8b84}.pill.st-soon{background:#f0a65a26;color:#f0a65a}.pill.st-ok{background:#4a9cf026;color:#6db3ff}
+.fp-down{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);width:38px;height:38px;border-radius:50%;background:#12202f;color:var(--ink);border:1px solid var(--line);font-size:1.1rem;cursor:pointer;box-shadow:0 4px 12px #0008;margin:0;padding:0}
+.fp-down[hidden]{display:none}
+.fl-sum small{color:var(--mute)}.fl-sum b{display:block;font-size:1.7rem;margin:4px 0}.fl-sum p{margin:0}
+.clink{display:block;position:relative;color:inherit;text-decoration:none;padding-right:34px}.clink .chev{position:absolute;right:14px;top:50%;transform:translateY(-50%);font-size:1.4rem;color:var(--mute)}
+.clink.cur{border-color:var(--gold)}
+.cdet p{margin:10px 0}.cdet .cdv{font-size:1.5rem}

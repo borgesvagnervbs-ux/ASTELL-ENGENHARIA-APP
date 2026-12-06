@@ -30,7 +30,7 @@ function ask(msg, ok = 'Excluir') {
   });
 }
 
-const APP_VERSION = '2026.10.21-66'; // mostrada no Perfil; acompanha o ?v= dos arquivos no index.html
+const APP_VERSION = '2026.10.21-67'; // mostrada no Perfil; acompanha o ?v= dos arquivos no index.html
 // Dentro do aplicativo (Median/WebView) o Google bloqueia o login por OAuth; lá o acesso é por e-mail e senha.
 let REC_FLOW = /[#&]type=recovery/.test(location.hash);   // aberto pelo link de recuperação de senha
 const IN_APP = /median|gonative/i.test(navigator.userAgent);
@@ -206,6 +206,48 @@ function subView(cat, sub) {
 }
 function dayArg(q) { const mm = /(?:^|&)mes=(\d{4})-(\d{2})(?:&|$)/.exec(q || ''); if (mm && +mm[2] >= 1 && +mm[2] <= 12) return { y: +mm[1], m: +mm[2] - 1, d: null }; const m = /(?:^|&)dia=(\d{4})-(\d{2})-(\d{2})(?:&|$)/.exec(q || ''); if (!m) return null; const y = +m[1], mo = +m[2] - 1, d = +m[3], x = new Date(y, mo, d); return x.getMonth() === mo && x.getDate() === d ? { y, m: mo, d } : null; }   // #tela?dia=AAAA-MM-DD (usado pelo ASTI)
 function pinScroll(sel) { setTimeout(() => { const h = document.querySelector(sel + ' h3'); if (h && h.scrollIntoView) h.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 120); }
+// ---- Contas a pagar: card-resumo, listas por situação e detalhe da conta
+const brlS = v => { const n = Number(v || 0), int = Math.abs(n - Math.round(n)) < 0.005; return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: int ? 0 : 2, maximumFractionDigits: int ? 0 : 2 }); };   // sem centavos quando o valor é inteiro
+const byDue = (a, b) => a.due_on.localeCompare(b.due_on);
+const FL = {   // chave: [título, filtro, ordem, cor, texto quando vazio]
+  avencer: ['Contas a vencer', i => !i.paid_on && instSt(i) !== 'late', byDue, 'c-warn', 'a vencer'],
+  vencidas: ['Contas vencidas', i => !i.paid_on && instSt(i) === 'late', byDue, 'c-bad', 'vencida'],
+  pagas: ['Contas pagas', i => !!i.paid_on, (a, b) => String(b.paid_on).localeCompare(String(a.paid_on)) || byDue(b, a), 'c-ok', 'paga'],
+  prox15: ['Próximos 15 dias', i => !i.paid_on && i.due_on >= todayIso() && dayDiff(i.due_on) <= 15, byDue, 'c-neu', 'com vencimento nos próximos 15 dias']
+};
+const listOf = k => S.inst.filter(FL[k][1]).sort(FL[k][2]), sumOf = l => l.reduce((a, i) => a + Number(i.amount), 0);
+const expOf = i => (S.exp || []).find(x => String(x.id) === String(i.expense_id)) || {};
+const dueTxt = i => { if (i.paid_on) return `Paga em ${fmt(i.paid_on)}`; const d = dayDiff(i.due_on); return d === 0 ? 'Vence hoje' : d === 1 ? 'Vence amanhã' : d > 1 ? `Vence em ${d} dias` : d === -1 ? 'Venceu ontem' : `Venceu há ${-d} dias`; };
+function panelPaint() {   // card "Contas a pagar" (resumo clicável + próximos vencimentos)
+  const el = $('#fpanel'); if (!el) return;
+  const open = S.inst.filter(i => !i.paid_on), t = new Date(), up = open.filter(i => i.due_on >= todayIso()).sort(byDue).slice(0, 12);
+  const tile = (k, lb) => { const l = listOf(k); return `<a class="fp-st" href="#financeiro?contas&lista=${k}"><small>${lb}</small><b class="${FL[k][3]}">${brlS(sumOf(l))}</b><i>${l.length} ${l.length === 1 ? 'conta' : 'contas'} ›</i></a>`; };
+  const pill = d => d === 0 ? ['Hoje', 'p0'] : d <= 3 ? [d + (d === 1 ? ' dia' : ' dias'), 'p1'] : d <= 7 ? [d + ' dias', 'p2'] : [d + ' dias', 'p3'];
+  el.innerHTML = `<div class="fp-head"><h3>Contas a pagar</h3><span class="fp-badge">${open.length} ${open.length === 1 ? 'pendente' : 'pendentes'}</span></div>
+  <div class="fp-grid">${tile('avencer', 'A vencer')}${tile('vencidas', 'Vencidas')}${tile('pagas', 'Pagas')}${tile('prox15', 'Próximos 15 dias')}</div>
+  <div class="fp-sep"></div><div class="fp-head"><h3>Próximos vencimentos</h3><span class="mute">${MESES[t.getMonth()]}/${t.getFullYear()}</span></div>
+  <div class="fp-wrap"><div class="fp-list" id="fpl">${up.length ? up.map(i => { const d = dayDiff(i.due_on), [pt, pc] = pill(d), dt = fmt(i.due_on); return `<a class="fp-row" href="#financeiro?conta=${encodeURIComponent(i.id)}"><span class="fp-l"><b>${esc(expOf(i).description || 'Despesa')}</b><small>${d === 0 ? 'Hoje' : d === 1 ? 'Amanhã' : 'Em ' + d + ' dias'} · ${i.due_on.slice(0, 4) === String(t.getFullYear()) ? dt.slice(0, 5) : dt}</small></span><span class="fp-r"><strong>${brl(i.amount)}</strong><em class="pill ${pc}">${pt}</em></span></a>`; }).join('') : '<p class="empty">Nenhuma conta a vencer.</p>'}</div><button type="button" class="fp-down" data-fpdown aria-label="Ver mais contas" hidden>↓</button></div>`;
+  const l = $('#fpl'), b = $('[data-fpdown]'); if (l && b) b.hidden = !(l.scrollHeight > l.clientHeight + 4);
+}
+document.addEventListener('scroll', e => { const l = e.target; if (l && l.id === 'fpl') { const b = $('[data-fpdown]'); if (b) b.hidden = l.scrollTop + l.clientHeight >= l.scrollHeight - 6; } }, true);
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-fpdown]')) { const l = $('#fpl'); if (l && l.scrollBy) l.scrollBy({ top: 150, behavior: 'smooth' }); } });
+function contasLista(k) {   // todas as contas de uma situação, com o total no topo; cada card abre o detalhe
+  const [titulo, , , cls, vazio] = FL[k], l = listOf(k), n = l.length;
+  app.innerHTML = `<h2>${titulo}</h2><div class="card fl-sum"><small>Total</small><b class="${cls}">${brl(sumOf(l))}</b><p class="mute">${n} ${n === 1 ? 'conta' : 'contas'}</p></div>` +
+    (n ? l.map(i => { const st = instSt(i); return `<a class="card cpay clink" href="#financeiro?conta=${encodeURIComponent(i.id)}&de=${k}"><div class="xtop"><b>${esc(expOf(i).description || 'Despesa')}</b><strong>${brl(i.amount)}</strong></div><p class="mute"><u class="${INST_C[st]}"></u><b class="cst ${st}">${INST_T[st]}</b> · ${i.paid_on ? `Paga em ${fmt(i.paid_on)} · venc. ${fmt(i.due_on)}` : `Vence em ${fmt(i.due_on)} · ${dueTxt(i).toLowerCase()}`}</p><p class="mute">${i.total > 1 ? `Parcela ${i.num} de ${i.total}` : 'Pagamento único'}${expOf(i).pay_method ? ' · ' + esc(expOf(i).pay_method) : ''}</p><span class="chev" aria-hidden="true">›</span></a>`; }).join('') : `<p class="empty">Nenhuma conta ${vazio}.</p>`) +
+    '<a class="btn-cancel" href="#financeiro?contas">Voltar às contas a pagar</a>';
+}
+function contaDetail(id, de) {
+  const i = S.inst.find(z => String(z.id) === String(id)), back = de && FL[de] ? `#financeiro?contas&lista=${de}` : '#financeiro?contas';
+  if (!i) { app.innerHTML = `<p class="empty">Não foi possível encontrar esta conta.</p><a class="btn-cancel" href="${back}">Voltar</a>`; return; }
+  const e = expOf(i), st = instSt(i), sib = S.inst.filter(z => String(z.expense_id) === String(i.expense_id)).sort((a, b) => (a.num || 0) - (b.num || 0) || byDue(a, b));
+  const row = (a, b) => b ? `<p><span class="mute">${a}</span><br>${b}</p>` : '';
+  app.innerHTML = `<h2>${esc(e.description || 'Conta')}</h2><div class="card cdet"><div class="xtop"><strong class="cdv">${brl(i.amount)}</strong><span class="pill st-${st}">${INST_T[st]}</span></div>
+    ${row('Vencimento', `${fmt(i.due_on)}${i.paid_on ? '' : ' · ' + dueTxt(i).toLowerCase()}`)}${row('Pagamento', i.paid_on ? `Paga em ${fmt(i.paid_on)}` : 'Ainda não paga')}${row('Parcela', i.total > 1 ? `${i.num} de ${i.total}` : 'Pagamento único')}${row('Forma de pagamento', esc(payLine(e)))}${row('Categoria', esc([e.category, e.subcategory].filter(Boolean).join(' › ')))}${row('Valor total da despesa', e.amount ? brl(e.amount) : '')}${row('Data da despesa', e.spent_on ? fmt(e.spent_on) : '')}${xSup(e)}${e.notes ? row('Observações', esc(e.notes)) : ''}
+    <div class="xact"><button type="button" class="link" data-paytgl="${esc(i.id)}">${i.paid_on ? 'Desfazer pagamento' : 'Marcar como paga'}</button>${e.id ? `<button type="button" class="link" data-xview="${esc(e.id)}">Ver despesa completa</button>` : ''}</div></div>` +
+    (sib.length > 1 ? `<h3>Todas as parcelas desta despesa</h3>${sib.map(z => { const s2 = instSt(z); return `<a class="card cpay clink${z.id === i.id ? ' cur' : ''}" href="#financeiro?conta=${encodeURIComponent(z.id)}${de ? '&de=' + de : ''}"><div class="xtop"><b>Parcela ${z.num} de ${z.total}</b><strong>${brl(z.amount)}</strong></div><p class="mute"><u class="${INST_C[s2]}"></u><b class="cst ${s2}">${INST_T[s2]}</b> · ${z.paid_on ? `Paga em ${fmt(z.paid_on)}` : `Vence em ${fmt(z.due_on)}`}</p><span class="chev" aria-hidden="true">›</span></a>`; }).join('')}` : '') +
+    `<a class="btn-cancel" href="${back}">Voltar</a>`;
+}
 function contasPaint() {   // calendário financeiro (mesmo layout do cronograma) + lista de contas do mês/dia
   const { y, m } = S.fc, el = $('#fcal'); if (!el) return;
   const pre = y + '-' + String(m + 1).padStart(2, '0') + '-', first = new Date(y, m, 1).getDay(), nd = new Date(y, m + 1, 0).getDate(), t = new Date(), hoje = t.getFullYear() === y && t.getMonth() === m ? t.getDate() : 0;
@@ -214,7 +256,8 @@ function contasPaint() {   // calendário financeiro (mesmo layout do cronograma
   for (let d = 1; d <= nd; d++) cells += by[d] ? `<button type="button" class="cday has${d === hoje ? ' hoje' : ''}${S.fc.sel === d ? ' sel' : ''}" data-fcday="${d}" aria-pressed="${S.fc.sel === d}" aria-label="Dia ${d}: ${by[d].length} conta(s)"><b>${d}</b><i class="dots2">${by[d].map(i => `<u class="${INST_C[instSt(i)]}"></u>`).join('')}</i></button>` : `<span class="cday${d === hoje ? ' hoje' : ''}${S.fc.pin && S.fc.sel === d ? ' sel' : ''}" data-fcday="0"><b>${d}</b></span>`;
   if (S.fc.sel && !by[S.fc.sel] && !S.fc.pin) S.fc.sel = null; const sel = S.fc.sel, list = mine.filter(i => !sel || +i.due_on.slice(8, 10) === sel).sort((a, b) => a.due_on.localeCompare(b.due_on));
   const ex = id => S.exp.find(x => String(x.id) === String(id)) || {}, open = S.inst.filter(i => !i.paid_on), sum = f => open.filter(f).reduce((a, i) => a + Number(i.amount), 0);
-  el.innerHTML = `<div class="fsum"><div><small>A pagar</small><b>${brl(sum(i => instSt(i) !== 'late'))}</b></div><div><small>Vencidas</small><b class="neg">${brl(sum(i => instSt(i) === 'late'))}</b></div></div>
+  panelPaint();
+  el.innerHTML = `<div class="fsum"><a href="#financeiro?contas&lista=avencer"><small>A pagar</small><b>${brlS(sum(i => instSt(i) !== 'late'))}</b></a><a href="#financeiro?contas&lista=vencidas"><small>Vencidas</small><b class="neg">${brlS(sum(i => instSt(i) === 'late'))}</b></a><a href="#financeiro?contas&lista=pagas"><small>Pagas</small><b class="pos">${brlS(sumOf(S.inst.filter(i => i.paid_on)))}</b></a></div>
   <div class="calhead"><button type="button" data-fc="-1" aria-label="Mês anterior">‹</button><b>${MESES[m]} ${y}</b><button type="button" data-fc="1" aria-label="Próximo mês">›</button></div>
   <div class="calgrid">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(x => `<span class="cwd">${x}</span>`).join('')}${cells}</div>
   <div class="callegend"><span><u class="cok"></u>Paga</span><span><u class="cg"></u>Vence em até 15 dias</span><span><u class="cx"></u>Vencida</span><span><u class="cf"></u>A vencer</span></div>
@@ -454,7 +497,8 @@ const views = {
     const q = S.q, SUB = { relatorios: ['Relatórios', 'Gráficos e indicadores.'] };
     if (SUB[q]) { app.innerHTML = `<h2>${SUB[q][0]}</h2><div class="card"><p>${SUB[q][1]}</p><p class="mute">Esta área está em desenvolvimento e ficará disponível em breve.</p></div><a class="btn-cancel" href="#financeiro">Voltar ao Financeiro</a>`; return; }
     await finLoad(); const dq = t => { try { return decodeURIComponent(t); } catch { return t; } };
-    if (q === 'contas' || q.startsWith('contas&')) { const n = new Date(), da = dayArg(q); S.fc = da ? { y: da.y, m: da.m, sel: da.d, pin: !!da.d } : { y: n.getFullYear(), m: n.getMonth(), sel: null }; app.innerHTML = '<h2>Contas a pagar</h2><div class="card" id="fcal"></div>'; contasPaint(); if (da && da.d) pinScroll('#fcal'); return; }
+    { const mc = /^conta=([^&]+)(?:&de=(\w+))?$/.exec(q); if (mc) { contaDetail(dq(mc[1]), mc[2]); return; } const ml = q.startsWith('contas&') && /(?:^|&)lista=(avencer|vencidas|pagas|prox15)(?:&|$)/.exec(q); if (ml) { contasLista(ml[1]); return; } }
+    if (q === 'contas' || q.startsWith('contas&')) { const n = new Date(), da = dayArg(q); S.fc = da ? { y: da.y, m: da.m, sel: da.d, pin: !!da.d } : { y: n.getFullYear(), m: n.getMonth(), sel: null }; app.innerHTML = '<h2>Contas a pagar</h2><div class="card fpanel" id="fpanel"></div><div class="card" id="fcal"></div>'; contasPaint(); if (da && da.d) pinScroll('#fcal'); return; }
     if (q === 'orcamentos') { app.innerHTML = orcView(); return; }
     if (q === 'orcnova') { app.innerHTML = orcForm(); orcFormInit(); return; }
     let m;
@@ -631,7 +675,7 @@ app.addEventListener('click', async e => {
   { const sx = e.target.closest && e.target.closest('[data-subx]'); if (sx) { const row = sx.closest('.orow'), pn = row && row.nextElementSibling; if (pn && pn.classList.contains('opanel')) { const open = pn.hidden; pn.hidden = !open; sx.setAttribute('aria-expanded', String(open)); row.classList.toggle('open', open); } } }
   if (S.fc) { const fn = e.target.closest && e.target.closest('[data-fc]'); if (fn) { const x = new Date(S.fc.y, S.fc.m + +fn.dataset.fc, 1); S.fc.y = x.getFullYear(); S.fc.m = x.getMonth(); S.fc.sel = null; contasPaint(); }
     const fd = e.target.closest && e.target.closest('[data-fcday]'); if (fd) { const n = +fd.dataset.fcday; S.fc.pin = false; S.fc.sel = !n || S.fc.sel === n ? null : n; contasPaint(); }
-    const pt = e.target.closest && e.target.closest('[data-paytgl]'); if (pt) { const i = S.inst.find(z => String(z.id) === pt.dataset.paytgl); if (i) { const v = i.paid_on ? null : todayIso(), { error } = await sb.from('expense_installments').update({ paid_on: v }).eq('id', i.id); if (error) return toast('Não foi possível atualizar a conta.', 1); i.paid_on = v; contasPaint(); toast(v ? 'Conta marcada como paga.' : 'Pagamento desfeito.'); } } }
+    const pt = e.target.closest && e.target.closest('[data-paytgl]'); if (pt) { const i = S.inst.find(z => String(z.id) === pt.dataset.paytgl); if (i) { const v = i.paid_on ? null : todayIso(), { error } = await sb.from('expense_installments').update({ paid_on: v }).eq('id', i.id); if (error) return toast('Não foi possível atualizar a conta.', 1); i.paid_on = v; contasPaint(); if (/^conta=|lista=/.test(S.q)) route(); toast(v ? 'Conta marcada como paga.' : 'Pagamento desfeito.'); } } }
   if (d.xview) location.hash = '#custos?ver=' + encodeURIComponent(d.xview);
   if (d.xedit) location.hash = '#custos?edit=' + encodeURIComponent(d.xedit);
   if (d.xdel && await ask('Excluir este lançamento?')) { const { error } = await sb.from('expenses').delete().eq('id', d.xdel); if (error) return toast('Não foi possível excluir.', 1); S.exp = (S.exp || []).filter(x => x.id !== d.xdel); toast('Lançamento excluído.'); if ($('#xh')) xPaint(); else route(); }
@@ -876,7 +920,8 @@ const CR = { financeiro: [['', 'Financeiro']], custos: [['financeiro', 'Financei
 const PFT = { dados: 'Dados pessoais', notificacoes: 'Notificações', seguranca: 'Segurança', personalizacao: 'Personalização', atendimento: 'Atendimento', sobre: 'Sobre' };
 function crumbs(h) {
   const fq = h === 'financeiro' && S.q ? (() => { const dq = t => { try { return decodeURIComponent(t); } catch { return t; } }, F = ['financeiro', 'Financeiro'], O = ['financeiro?orcamentos', 'Orçamentos'], m1 = /^(cat|orcedit)=(.+)$/.exec(S.q), m2 = /^sub=([^&]+)&(.+)$/.exec(S.q);
-    return S.q === 'contas' || S.q.startsWith('contas&') ? [F, ['', 'Contas a pagar']] : S.q === 'orcamentos' ? [F, ['', 'Orçamentos']] : S.q === 'orcnova' ? [F, O, ['', 'Lançar orçamento']] : m1 ? (m1[1] === 'cat' ? [F, O, ['', esc(dq(m1[2]))]] : [F, O, ['financeiro?cat=' + m1[2], esc(dq(m1[2]))], ['', 'Editar orçamento']]) : m2 ? [F, O, ['financeiro?cat=' + m2[1], esc(dq(m2[1]))], ['', esc(dq(m2[2]))]] : null; })() : null;
+    const C = ['financeiro?contas', 'Contas a pagar'], mL = /(?:^|&)lista=(avencer|vencidas|pagas|prox15)(?:&|$)/.exec(S.q), mC = /^conta=([^&]+)(?:&de=(\w+))?$/.exec(S.q);
+    return mC ? [F, C, ...(mC[2] && FL[mC[2]] ? [['financeiro?contas&lista=' + mC[2], FL[mC[2]][0]]] : []), ['', 'Detalhe da conta']] : S.q.startsWith('contas&') && mL ? [F, C, ['', FL[mL[1]][0]]] : S.q === 'contas' || S.q.startsWith('contas&') ? [F, ['', 'Contas a pagar']] : S.q === 'orcamentos' ? [F, ['', 'Orçamentos']] : S.q === 'orcnova' ? [F, O, ['', 'Lançar orçamento']] : m1 ? (m1[1] === 'cat' ? [F, O, ['', esc(dq(m1[2]))]] : [F, O, ['financeiro?cat=' + m1[2], esc(dq(m1[2]))], ['', 'Editar orçamento']]) : m2 ? [F, O, ['financeiro?cat=' + m2[1], esc(dq(m2[1]))], ['', esc(dq(m2[2]))]] : null; })() : null;
   const c = fq ? fq : h === 'documentos' && DCATS[S.q] ? [['casa', 'Minha Casa'], ['documentos', 'Documentos'], ['', DCATS[S.q].l]] : h === 'custos' && (S.nova || S.xv) ? [['financeiro', 'Financeiro'], ['custos', 'Despesas'], ['', S.xv ? (S.xv.m === 'ver' ? 'Visualizar despesa' : 'Editar despesa') : 'Lançar despesa']] : h === 'mais' && S.q && PFT[S.q] ? [['mais', 'Perfil'], ['', PFT[S.q]]] : h === 'detalhe' ? [['casa', 'Minha Casa'], ['cronograma', 'Cronograma'], ['', 'Detalhe']] : h === 'assistencia' && S.nova ? [['assistencia', 'Suporte'], ['', 'Nova solicitação']] : CR[h]; if (!c || !app.firstElementChild || app.querySelector('.crumbs')) return;
   const last = c.length - 1, items = [['home', 'Início'], ...c].map(([href, t], i, a) => i === a.length - 1 ? `<li aria-current="page">${t}</li>` : `<li><a href="#${href}">${t}</a></li>`);
   app.insertAdjacentHTML('afterbegin', `<ol class="crumbs" aria-label="Você está em">${items.join('<li class="sep" aria-hidden="true">›</li>')}</ol>`);
@@ -1267,7 +1312,7 @@ async function qBills(sl, t0) {
   const lines = L.slice(0, 6).map(i => { const e = ex(i.expense_id), st = asBillSt(i); return `• ${e ? e.description : 'Despesa'}${i.total > 1 ? ` (parcela ${i.num}/${i.total})` : ''} — ${brl(i.amount)} — ${i.paid_on ? 'paga em ' + fmt(i.paid_on) : (st === 'late' ? 'VENCIDA em ' : 'vence em ') + fmt(i.due_on)}`; });
   let t = `Encontrei ${asPlural(L.length, 'conta', 'contas')} ${tag} ${asWhere(R)}, somando **${brl(tot)}**.\n` + lines.join('\n') + (L.length > 6 ? `\n… e mais ${L.length - 6}.` : '');
   if (nLate && !late) t += `\n\nAtenção: ${asPlural(nLate, 'conta está vencida', 'contas estão vencidas')}.`;
-  return rp(t, { ctx: { k: 'bills', per, cat: sl.cat, res: R }, offer: !paid ? { t: 'marcar conta como paga', l: 'Marcar como paga' } : null, ask: !paid ? 'Quer que eu marque alguma dessas contas como paga?' : 'Posso mostrar também as contas em aberto, se quiser.', chips: [{ l: 'Abrir calendário', go: '#financeiro?contas' }] });
+  return rp(t, { ctx: { k: 'bills', per, cat: sl.cat, res: R }, offer: !paid ? { t: 'marcar conta como paga', l: 'Marcar como paga' } : null, ask: !paid ? 'Quer que eu marque alguma dessas contas como paga?' : 'Posso mostrar também as contas em aberto, se quiser.', chips: [{ l: late ? 'Abrir contas vencidas' : paid ? 'Abrir contas pagas' : 'Abrir contas a vencer', go: '#financeiro?contas&lista=' + (late ? 'vencidas' : paid ? 'pagas' : 'avencer') }, { l: 'Abrir calendário', go: '#financeiro?contas' }] });
 }
 async function qWarr(sl) {
   const R = sl.res, D = await asData(R.list.map(r => r.id)), W = [...D.wa.filter(w => w.visible !== false).map(w => ({ ...w, _r: w.residence_id })), ...D.ex.filter(e => e.warranty_months).map(e => ({ ...expWar(e), _r: e.residence_id }))];
@@ -1328,6 +1373,7 @@ const AS_NAV = [   // [expressão, destino, nome da tela] — do mais específic
   [/\b(documentos?|pastas?) (da |de |das )?(prefeitura)\b|\bprefeitura\b/, '#documentos?pref', 'Documentos da Prefeitura'], [/\b(documentos?|pastas?) (de |dos |do )?bancos?\b|\bbancos\b/, '#documentos?banc', 'Documentos de Bancos'],
   [/\bconstrutoras?\b/, '#documentos?cons', 'Construtoras'], [/\barquitetura\b/, '#documentos?arq', 'Arquitetura'], [/\b(planta interativa|pontos da planta|planta da casa)\b/, '#planta', 'Planta técnica'],
   [/\b(documentos?|arquivos|pdfs?)\b/, '#documentos', 'Documentos'],
+  [/\bcontas? (vencidas?|atrasadas?|em atraso)\b/, '#financeiro?contas&lista=vencidas', 'Contas vencidas'], [/\bcontas? (pagas?|quitadas?)\b/, '#financeiro?contas&lista=pagas', 'Contas pagas'], [/\bcontas? a vencer\b/, '#financeiro?contas&lista=avencer', 'Contas a vencer'], [/\b(proximos vencimentos|contas dos proximos (15|quinze) dias|vencimentos dos proximos (15|quinze) dias)\b/, '#financeiro?contas&lista=prox15', 'Próximos 15 dias'],
   [/\b(contas a pagar|calendario financeiro|calendario de contas)\b/, '#financeiro?contas', 'Contas a pagar'], [/\borcamentos?\b/, '#financeiro?orcamentos', 'Orçamentos'], [/\b(despesas?|gastos|custos|lancamentos)\b/, '#custos', 'Despesas'], [/\b(financeiro|financas)\b/, '#financeiro', 'Financeiro'],
   [/\bgarantias?\b/, '#garantias', 'Garantias'], [/\b(manutencoes|manutencao|inspecoes)\b/, '#manutencao', 'Manutenções'], [/\bequipamentos?\b/, '#equipamentos', 'Equipamentos'],
   [/\b(sistemas|instalacoes|eletrica|hidraulica)\b/, '#sistemas', 'Sistemas'], [/\bmateriais\b/, '#materiais', 'Materiais'], [/\binfraestrutura\b/, '#infraestrutura', 'Infraestrutura'], [/\bestruturas?\b/, '#estrutura', 'Estruturas'], [/\b(construcao|obra)\b/, '#construcao', 'Construção'],
